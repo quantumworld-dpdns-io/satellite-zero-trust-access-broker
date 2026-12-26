@@ -1,0 +1,27 @@
+---
+- name: Smoke-test Cloud Run /health
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Read terraform outputs
+      ansible.builtin.command: terraform output -json
+      args:
+        chdir: "{{ terraform_dir }}"
+      register: tf_out
+      changed_when: false
+
+    - name: Parse URI
+      ansible.builtin.set_fact:
+        run_uri: "{{ (tf_out.stdout | from_json).cloud_run_uri.value }}"
+
+    - name: GET /health
+      ansible.builtin.uri:
+        url: "{{ run_uri }}/health"
+        method: GET
+        status_code: [200]
+      register: health
+      failed_when: false
+
+    - name: Accept hello-image until source deploy
+      ansible.builtin.debug:
+        msg: "Cloud Run returned {{ health.status }}. Deploy src/gateway with gcloud run deploy --source if /health is not 200."

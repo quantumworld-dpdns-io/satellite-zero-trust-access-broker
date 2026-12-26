@@ -24,3 +24,17 @@ vendor/
 !.env.example
 auto_commit.sh
 ignore.md
+
+# Build artifacts (gateway binary must not be committed)
+src/gateway/gateway
+src/gateway/gateway.exe
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.json
+crash.log
+deploy/terraform/.build/

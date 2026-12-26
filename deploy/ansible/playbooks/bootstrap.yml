@@ -1,0 +1,22 @@
+---
+- name: Check local DevSecOps tools
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Required CLIs
+      ansible.builtin.command: "which {{ item }}"
+      register: which_cli
+      changed_when: false
+      failed_when: which_cli.rc != 0
+      loop:
+        - terraform
+        - gcloud
+        - ansible
+    - name: Optional policy CLIs
+      ansible.builtin.command: "which {{ item }}"
+      register: which_opt
+      changed_when: false
+      failed_when: false
+      loop:
+        - conftest
+        - checkov

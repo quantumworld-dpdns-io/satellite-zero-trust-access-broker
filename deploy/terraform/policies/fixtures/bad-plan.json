@@ -1,0 +1,24 @@
+{
+  "resource_changes": [
+    {
+      "address": "google_compute_instance.agent",
+      "type": "google_compute_instance",
+      "change": { "actions": ["create"], "after": {} }
+    },
+    {
+      "address": "google_sql_database_instance.main",
+      "type": "google_sql_database_instance",
+      "change": { "actions": ["create"], "after": {} }
+    },
+    {
+      "address": "module.cloudrun.google_cloud_run_v2_service.gateway",
+      "type": "google_cloud_run_v2_service",
+      "change": {
+        "actions": ["create"],
+        "after": {
+          "template": [{ "scaling": [{ "min_instance_count": 1 }] }]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+compact: true
+framework:
+  - terraform
+directory: deploy/terraform
+skip-check:
+  # Public invoker + shared-secret header avoids Identity-Aware Proxy (not Always Free).
+  - CKV_GCP_16
+  - CKV2_GCP_12
+  # Customer-managed KMS / CSEK is out of the free-tier demo budget.
+  - CKV_GCP_81
+  - CKV_GCP_80
+  # Versioning, access logs, and BQ deletion protection add storage cost on a demo lake.
+  - CKV_GCP_62
+  - CKV_GCP_78
+  - CKV_GCP_121

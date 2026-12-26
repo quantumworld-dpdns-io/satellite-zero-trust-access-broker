@@ -5,29 +5,13 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"time"
-
-	"github.com/redis/go-redis/v9"
 )
 
-var ctx = context.Background()
-var redisClient *redis.Client
+const stubJITToken = "dummy-quantum-safe-token-12345"
 
-func initRedis() {
-	redisClient = redis.NewClient(&redis.Options{
-		Addr:     "localhost:6379",
-		Password: "", // no password set
-		DB:       0,  // use default DB
-	})
-
-	// Check connection
-	_, err := redisClient.Ping(ctx).Result()
-	if err != nil {
-		log.Printf("Warning: Failed to connect to Redis. JIT caching will be disabled. Error: %v", err)
-	} else {
-		log.Println("Successfully connected to Redis for JIT Token caching.")
-	}
-}
+var tokenStore TokenStore
 
 func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -37,17 +21,14 @@ func authMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		// Verify token against Redis cache
-		val, err := redisClient.Get(ctx, "jit_token:"+token).Result()
-		if err == redis.Nil {
+		user, err := tokenStore.Get(r.Context(), token)
+		if err != nil {
 			http.Error(w, "Forbidden: Invalid or Expired JIT Token", http.StatusForbidden)
-			return
-		} else if err != nil {
-			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 			return
 		}
 
-		log.Printf("Access granted for user: %s", val)
+		log.Printf("Access granted for user: %s", user)
+		writeAudit(r.Context(), "allow", user, tokenHint(token))
 		next.ServeHTTP(w, r)
 	}
 }
@@ -57,30 +38,42 @@ func telemetryHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func generateJitTokenHandler(w http.ResponseWriter, r *http.Request) {
-	// In reality, this would require hardware MFA verification via the Rust Enclave first
-	token := "dummy-quantum-safe-token-12345"
+	// Stub token keeps Robot Framework fixtures stable. Hardware MFA via the
+	// Rust enclave is the production path and is not required for the free-tier demo.
 	user := "operator-alpha"
-
-	err := redisClient.Set(ctx, "jit_token:"+token, user, 5*time.Minute).Err()
-	if err != nil {
+	if err := tokenStore.Set(r.Context(), stubJITToken, user, 5*time.Minute); err != nil {
 		http.Error(w, "Failed to generate token", http.StatusInternalServerError)
 		return
 	}
+	writeAudit(r.Context(), "issue_token", user, tokenHint(stubJITToken))
+	fmt.Fprintf(w, "JIT Token generated: %s (Expires in 5m)", stubJITToken)
+}
 
-	fmt.Fprintf(w, "JIT Token generated: %s (Expires in 5m)", token)
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	fmt.Fprintf(w, "OK")
+}
+
+func newMux() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/auth/token", generateJitTokenHandler)
+	mux.HandleFunc("/api/telemetry", authMiddleware(telemetryHandler))
+	return mux
 }
 
 func main() {
-	initRedis()
-	fmt.Println("Satellite Zero Trust Access Broker - Gateway Starting...")
+	ctx := context.Background()
+	store, err := newStore(ctx)
+	if err != nil {
+		log.Fatalf("token store: %v", err)
+	}
+	tokenStore = store
 
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, "OK")
-	})
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
 
-	http.HandleFunc("/auth/token", generateJitTokenHandler)
-	http.HandleFunc("/api/telemetry", authMiddleware(telemetryHandler))
-
-	log.Println("Listening on :8080")
-	// log.Fatal(http.ListenAndServe(":8080", nil))
+	log.Printf("Satellite Zero Trust Access Broker listening on :%s (firestore=%t)", port, os.Getenv("FIRESTORE_PROJECT") != "")
+	log.Fatal(http.ListenAndServe(":"+port, newMux()))
 }

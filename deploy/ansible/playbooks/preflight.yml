@@ -1,0 +1,41 @@
+---
+- name: Zero-cost preflight (GCP)
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: gcloud CLI present
+      ansible.builtin.command: which gcloud
+      register: which_gcloud
+      changed_when: false
+      failed_when: false
+
+    - name: Require gcloud CLI
+      ansible.builtin.assert:
+        that:
+          - which_gcloud.rc == 0
+        fail_msg: |
+          gcloud is not installed.
+          Install: https://cloud.google.com/sdk/docs/install
+          Then: gcloud auth login && gcloud config set project YOUR_PROJECT_ID
+
+    - name: gcloud auth
+      ansible.builtin.command: gcloud auth list --filter=status:ACTIVE --format=value(account)
+      register: gcloud_acct
+      changed_when: false
+      failed_when: false
+
+    - name: Require GCP credentials
+      ansible.builtin.assert:
+        that:
+          - gcloud_acct.stdout | length > 0
+        fail_msg: |
+          No active gcloud account. Terraform apply cannot run.
+            gcloud auth login
+            gcloud auth application-default login
+            gcloud config set project YOUR_PROJECT_ID
+          Then set project_id and billing_account in deploy/terraform/envs/dev/terraform.tfvars
+          Then: make infra-apply-gcp
+
+    - name: Run cost-guard
+      ansible.builtin.command: "{{ playbook_dir }}/../../scripts/cost-guard.sh"
+      changed_when: false
